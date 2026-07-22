@@ -1,0 +1,4 @@
+project_id = "ttzrktlrljgrbgxhbpop"
+
+[functions.travel-planner]
+verify_jwt = false

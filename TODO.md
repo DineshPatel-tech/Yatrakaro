@@ -1,0 +1,5 @@
+- [x] Inspect current Vapi integration files (src/vapiClient.ts, src/lib/vapi.ts, App.tsx, YatraKaroCallButton.tsx)
+- [x] Ensure shared vapi instance exists in src/vapiClient.ts
+- [ ] Update src/App.tsx: add top-level useEffect to register vapi event listeners (error/call-start/call-end)
+- [ ] Update call button component to import `vapi` from src/vapiClient.ts and remove per-component Vapi() creation
+- [ ] Run TypeScript build/lint (if available) to ensure no compile errors

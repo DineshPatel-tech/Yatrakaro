@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Apni Yatra</string>
+    <string name="title_activity_main">Apni Yatra</string>
+    <string name="package_name">app.lovable.c1a88e5025be4e14a93d215a782f024c</string>
+    <string name="custom_url_scheme">app.lovable.c1a88e5025be4e14a93d215a782f024c</string>
+</resources>
