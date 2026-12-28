@@ -94,15 +94,16 @@ const extractAssistantContent = (data: any): string | null => {
   return null;
 };
 
-const callOpenRouter = async (systemPrompt: string, query: string, apiKey: string) => {
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+const callGroq = async (systemPrompt: string, query: string, apiKey: string) => {
+  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "google/gemini-2.5-flash-lite",
+      model: "openai/gpt-oss-120b",
+      response_format: { type: "json_object" },
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: query },
@@ -113,52 +114,11 @@ const callOpenRouter = async (systemPrompt: string, query: string, apiKey: strin
 
   const rawBody = await response.text();
   if (!response.ok) {
-    throw new Error(`OpenRouter failed with status ${response.status}: ${rawBody}`);
+    throw new Error(`Groq API failed with status ${response.status}: ${rawBody}`);
   }
 
   const data = JSON.parse(rawBody);
   return extractAssistantContent(data);
-};
-
-const extractGeminiContent = (data: any): string | null => {
-  const parts = data?.candidates?.[0]?.content?.parts;
-  if (!Array.isArray(parts)) return null;
-  return parts.map((part: any) => (typeof part.text === "string" ? part.text : "")).join("").trim();
-};
-
-const callGemini = async (systemPrompt: string, query: string, apiKey: string) => {
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: systemPrompt }],
-        },
-        contents: [
-          {
-            role: "user",
-            parts: [{ text: query }],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.7,
-          responseMimeType: "application/json",
-        },
-      }),
-    }
-  );
-
-  const rawBody = await response.text();
-  if (!response.ok) {
-    throw new Error(`Gemini API failed with status ${response.status}: ${rawBody}`);
-  }
-
-  const data = JSON.parse(rawBody);
-  return extractGeminiContent(data);
 };
 
 export async function generateTravelPlan(
@@ -166,8 +126,7 @@ export async function generateTravelPlan(
   language: string,
   days: number
 ): Promise<TravelPlannerResponse> {
-  const clientGeminiKey = import.meta.env.VITE_GEMINI_API_KEY;
-  const clientOpenRouterKey = import.meta.env.VITE_OPENROUTER_API_KEY;
+  const clientGroqKey = import.meta.env.VITE_GROQ_API_KEY;
 
   const cloudflareWorkerUrl = import.meta.env.VITE_CLOUDFLARE_WORKER_URL;
 
@@ -192,7 +151,7 @@ export async function generateTravelPlan(
   }
 
   // If no client-side keys are configured, fall back to the Supabase Edge Function
-  if (!clientGeminiKey && !clientOpenRouterKey) {
+  if (!clientGroqKey) {
     console.log("No client-side AI keys found. Falling back to Supabase Edge Function...");
     const { data, error } = await supabase.functions.invoke("travel-planner", {
       body: { query, language, days },
@@ -282,22 +241,8 @@ QUANTITY REQUIREMENTS (IMPORTANT):
 - Provide 4-6 accommodation options (including dormitories, hostels, budget hotels, mid-range)
 - Always include all sections in the response including dailyItinerary`;
 
-    let aiResponse: string | null = null;
-
-    if (clientGeminiKey) {
-      try {
-        console.log("Calling Gemini API client-side...");
-        aiResponse = await callGemini(systemPrompt, query, clientGeminiKey);
-      } catch (geminiError) {
-        console.error("Client Gemini execution failed:", geminiError);
-        if (!clientOpenRouterKey) throw geminiError;
-      }
-    }
-
-    if (!aiResponse && clientOpenRouterKey) {
-      console.log("Calling OpenRouter API client-side...");
-      aiResponse = await callOpenRouter(systemPrompt, query, clientOpenRouterKey);
-    }
+    console.log("Calling Groq API client-side...");
+    const aiResponse = await callGroq(systemPrompt, query, clientGroqKey);
 
     if (!aiResponse) {
       throw new Error("No AI response generated.");

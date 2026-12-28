@@ -90,15 +90,17 @@ const extractAssistantContent = (data: unknown): string | null => {
   return null;
 };
 
-const callOpenRouter = async (systemPrompt: string, query: string, apiKey: string) => {
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+const callGroq = async (systemPrompt: string, query: string, apiKey: string) => {
+  const model = Deno.env.get("GROQ_MODEL") || "openai/gpt-oss-120b";
+  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "google/gemini-2.5-flash-lite",
+      model,
+      response_format: { type: "json_object" },
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: query },
@@ -120,7 +122,7 @@ const callOpenRouter = async (systemPrompt: string, query: string, apiKey: strin
   const data = JSON.parse(rawBody);
   return {
     ok: true as const,
-    provider: "openrouter",
+    provider: "groq",
     content: extractAssistantContent(data),
   };
 };
@@ -161,67 +163,7 @@ const callOpenAI = async (systemPrompt: string, query: string, apiKey: string) =
   };
 };
 
-const extractGeminiContent = (data: unknown): string | null => {
-  const parts = (data as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: unknown }> } }>;
-  })?.candidates?.[0]?.content?.parts;
 
-  if (!Array.isArray(parts)) {
-    return null;
-  }
-
-  const text = parts
-    .map((part) => (typeof part.text === "string" ? part.text : ""))
-    .join("")
-    .trim();
-
-  return text || null;
-};
-
-const callGemini = async (systemPrompt: string, query: string, apiKey: string) => {
-  const model = Deno.env.get("GEMINI_MODEL") || "gemini-2.0-flash";
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: systemPrompt }],
-        },
-        contents: [
-          {
-            role: "user",
-            parts: [{ text: query }],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.7,
-          responseMimeType: "application/json",
-        },
-      }),
-    }
-  );
-
-  const rawBody = await response.text();
-
-  if (!response.ok) {
-    return {
-      ok: false as const,
-      status: response.status,
-      rawBody,
-    };
-  }
-
-  const data = JSON.parse(rawBody);
-  return {
-    ok: true as const,
-    provider: "gemini",
-    content: extractGeminiContent(data),
-  };
-};
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -289,13 +231,12 @@ serve(async (req) => {
     const searchTo = toMatch ? toMatch[1].trim() : 'Unknown';
     const searchDays = daysMatch ? parseInt(daysMatch[1]) : (body as any).days || 3;
 
-    const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
-    const OPENROUTER_API_KEY = Deno.env.get("OPENROUTER_API_KEY");
+    const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY");
     const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY");
 
-    if (!GEMINI_API_KEY && !OPENROUTER_API_KEY && !OPENAI_API_KEY) {
+    if (!GROQ_API_KEY && !OPENAI_API_KEY) {
       return errorResponse(
-        "No AI provider is configured in Supabase Edge Function secrets. Add GEMINI_API_KEY or OPENROUTER_API_KEY in Supabase Dashboard -> Edge Functions -> Secrets, then redeploy travel-planner.",
+        "No AI provider is configured in Supabase Edge Function secrets. Add GROQ_API_KEY in Supabase Dashboard -> Edge Functions -> Secrets, then redeploy travel-planner.",
         "MISSING_AI_PROVIDER_KEY"
       );
     }
@@ -419,57 +360,32 @@ QUANTITY REQUIREMENTS (IMPORTANT):
 
     let aiResponse: string | null = null;
 
-    if (GEMINI_API_KEY) {
-      const geminiResult = await callGemini(systemPrompt, query, GEMINI_API_KEY);
+    if (GROQ_API_KEY) {
+      const groqResult = await callGroq(systemPrompt, query, GROQ_API_KEY);
 
-      if (geminiResult.ok) {
-        aiResponse = geminiResult.content;
+      if (groqResult.ok) {
+        aiResponse = groqResult.content;
       } else {
-        console.error("Gemini error:", geminiResult.status, geminiResult.rawBody);
-
-        const canFallback = OPENROUTER_API_KEY || OPENAI_API_KEY;
-
-        if (!canFallback) {
-          if (geminiResult.status === 429) {
-            return errorResponse("Rate limits exceeded, please try again later.", "RATE_LIMIT");
-          }
-          if (geminiResult.status === 401 || geminiResult.status === 403) {
-            return errorResponse("AI provider authentication failed.", "AI_AUTH_ERROR");
-          }
-          if (geminiResult.status === 400 || geminiResult.status === 404) {
-            return errorResponse("AI provider rejected the request.", "AI_REQUEST_ERROR");
-          }
-          return errorResponse("AI service temporarily unavailable. Please try again later.", "SERVICE_ERROR");
-        }
-      }
-    }
-
-    if (!aiResponse && OPENROUTER_API_KEY) {
-      const openRouterResult = await callOpenRouter(systemPrompt, query, OPENROUTER_API_KEY);
-
-      if (openRouterResult.ok) {
-        aiResponse = openRouterResult.content;
-      } else {
-        console.error("OpenRouter error:", openRouterResult.status, openRouterResult.rawBody);
+        console.error("Groq error:", groqResult.status, groqResult.rawBody);
 
         const canFallbackToOpenAI =
           OPENAI_API_KEY &&
-          (openRouterResult.status === 402 ||
-            openRouterResult.status === 401 ||
-            openRouterResult.status === 403 ||
-            openRouterResult.status >= 500);
+          (groqResult.status === 402 ||
+            groqResult.status === 401 ||
+            groqResult.status === 403 ||
+            groqResult.status >= 500);
 
         if (!canFallbackToOpenAI) {
-          if (openRouterResult.status === 429) {
+          if (groqResult.status === 429) {
             return errorResponse("Rate limits exceeded, please try again later.", "RATE_LIMIT");
           }
-          if (openRouterResult.status === 402) {
+          if (groqResult.status === 402) {
             return errorResponse("AI credits exhausted. Please add credits to continue.", "PAYMENT_REQUIRED");
           }
-          if (openRouterResult.status === 401 || openRouterResult.status === 403) {
+          if (groqResult.status === 401 || groqResult.status === 403) {
             return errorResponse("AI provider authentication failed.", "AI_AUTH_ERROR");
           }
-          if (openRouterResult.status === 400 || openRouterResult.status === 404) {
+          if (groqResult.status === 400 || groqResult.status === 404) {
             return errorResponse("AI provider rejected the request.", "AI_REQUEST_ERROR");
           }
           return errorResponse("AI service temporarily unavailable. Please try again later.", "SERVICE_ERROR");

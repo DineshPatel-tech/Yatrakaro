@@ -77,13 +77,13 @@ const Index = () => {
 
   const executeSearch = async (from: string, dest: string, days: string) => {
     const isClientAiConfigured = Boolean(
-      import.meta.env.VITE_GEMINI_API_KEY || import.meta.env.VITE_OPENROUTER_API_KEY
+      import.meta.env.VITE_GROQ_API_KEY || import.meta.env.VITE_CLOUDFLARE_WORKER_URL
     );
 
     if (!isSupabaseConfigured && !isClientAiConfigured) {
       toast({
         title: "Configuration Required",
-        description: "Please configure VITE_GEMINI_API_KEY or Supabase keys in your .env file, then restart the dev server.",
+        description: "Please configure VITE_GROQ_API_KEY or Supabase keys in your .env file, then restart the dev server.",
         variant: "destructive",
       });
       return;
